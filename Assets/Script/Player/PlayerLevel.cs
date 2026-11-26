@@ -102,7 +102,8 @@ public class PlayerLevel : MonoBehaviour
         if (experienceCurve != null && experienceCurve.length > 0)
         {
             // 讀取曲線在該等級（X軸）對應的經驗值（Y軸）
-            expToNextLevel = Mathf.RoundToInt(experienceCurve.Evaluate(level));
+            // 升級需求必須至少為 1，避免曲線設為 0 或負數時升級迴圈無法結束。
+            expToNextLevel = Mathf.Max(1, Mathf.RoundToInt(experienceCurve.Evaluate(level)));
         }
         else
         {

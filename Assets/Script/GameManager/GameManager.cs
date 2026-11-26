@@ -4,8 +4,8 @@ using UnityEngine.SceneManagement;
 public enum GamePhase
 {
     Development,
-    BossBattle, // 保留給後續 Boss 流程；本次未實作轉換。
-    Victory,    // 保留給後續勝利流程；本次未實作轉換。
+    BossBattle, // 保留狀態；目前 Boss 階段由 StageController 管理。
+    Victory,
     Defeat
 }
 
@@ -14,7 +14,7 @@ public enum DefeatReason
     None,
     PlayerDeath,
     KillStageTimeout,
-    BossTimeout // 接入點已保留；本次沒有加入 Boss 計時器。
+    BossTimeout
 }
 
 // 保留原本的普通類別與靜態 API，不需要掛到場景物件。

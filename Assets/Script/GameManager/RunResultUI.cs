@@ -9,6 +9,20 @@ public class RunResultUI : MonoBehaviour
     public TMP_Text titleText;
     public TMP_Text reasonText;
 
+    [Header("結算文字")]
+    [Tooltip("勝利時顯示的標題。")]
+    public string victoryTitle = "挑戰成功";
+    [Tooltip("勝利時顯示的說明。")]
+    public string victoryMessage = "成功擊敗 Boss";
+    [Tooltip("失敗時顯示的標題。")]
+    public string defeatTitle = "挑戰失敗";
+    [Tooltip("玩家死亡時顯示的失敗原因。")]
+    public string playerDeathMessage = "失敗原因：角色死亡";
+    [Tooltip("限時擊殺關倒數結束時顯示的失敗原因。")]
+    public string killStageTimeoutMessage = "失敗原因：限時擊殺超時";
+    [Tooltip("Boss 關倒數結束時顯示的失敗原因。")]
+    public string bossTimeoutMessage = "失敗原因：Boss 討伐超時";
+
     private void Awake()
     {
         // 遊戲開始時隱藏結算面板。
@@ -40,8 +54,8 @@ public class RunResultUI : MonoBehaviour
         RunResultUI ui = Object.FindAnyObjectByType<RunResultUI>();
         if (ui == null) { Debug.LogError("RunResultUI missing."); return; }
         ui.ShowResult(DefeatReason.None);
-        if (ui.titleText != null) ui.titleText.text = "挑戰成功";
-        if (ui.reasonText != null) ui.reasonText.text = "成功擊敗 Boss";
+        if (ui.titleText != null) ui.titleText.text = ui.victoryTitle;
+        if (ui.reasonText != null) ui.reasonText.text = ui.victoryMessage;
     }
     private void ShowResult(DefeatReason reason)
     {
@@ -78,16 +92,16 @@ public class RunResultUI : MonoBehaviour
 
         if (titleText != null)
         {
-            titleText.text = "挑戰失敗";
+            titleText.text = defeatTitle;
         }
 
         if (reasonText != null)
         {
             reasonText.text =
-                reason == DefeatReason.KillStageTimeout ? "失敗原因：限時擊殺超時" :
+                reason == DefeatReason.KillStageTimeout ? killStageTimeoutMessage :
                 reason == DefeatReason.PlayerDeath
-                ? "失敗原因：角色死亡"
-                : "失敗原因：Boss 討伐超時";
+                ? playerDeathMessage
+                : bossTimeoutMessage;
         }
 
         resultPanel.SetActive(true);

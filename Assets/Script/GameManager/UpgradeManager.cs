@@ -10,6 +10,8 @@ public class UpgradeManager : MonoBehaviour
 
     [Header("UI")]
     public GameObject upgradePanel;
+    [Tooltip("排列一般升級卡與步槍增幅卡的 Grid Layout Group。")]
+    public GridLayoutGroup rewardCardGrid;
     //提供其他系統判斷升級面板是否正在顯示
     public bool IsUpgradePanelOpen
     {
@@ -29,6 +31,7 @@ public class UpgradeManager : MonoBehaviour
     public TMP_Text cardText3;
 
     [Header("幸運牌設定")]
+    [Tooltip("每次升級時，幸運牌出現的機率百分比。")]
     [Range(0f, 100f)]
     public float luckCardChance = 15f;
 
@@ -98,9 +101,21 @@ public class UpgradeManager : MonoBehaviour
 
     //處發升級，會打開升級面板，並暫停遊戲
     private bool rifleRewardOpen;
+    private bool rifleRewardPreviewMode;
+    private float previewResumeTimeScale = 1f;
     [Header("闖關獎勵介面")]
+    [Tooltip("顯示步槍增幅獎勵時，升級面板使用的背景顏色。")]
     public Color rifleRewardBackground = new Color(0.08f, 0.22f, 0.32f, 0.95f);
+    [Tooltip("步槍增幅卡片文字的最大與預設字級。")]
     [Min(1f)] public float rifleRewardFontSize = 22f;
+    [Tooltip("步槍增幅卡片文字自動縮小時允許的最小字級。")]
+    [Min(1f)] public float rifleRewardMinimumFontSize = 18f;
+    [Tooltip("步槍增幅獎勵標題；標題文字元件需是獎勵面板的直接子物件。")]
+    public string rifleRewardTitle = "闖關獎勵";
+    [Tooltip("步槍增幅卡片的寬與高，單位為 UI Canvas 的座標單位。")]
+    public Vector2 rifleRewardCardSize = new Vector2(240f, 140f);
+    [Tooltip("步槍增幅卡片之間的水平間距，單位為 UI Canvas 座標。")]
+    [Min(0f)] public float rifleRewardCardSpacing = 60f;
     private Image rewardBackground;
     private Color savedBackgroundColor;
     private TMP_Text rewardTitle;
@@ -110,17 +125,39 @@ public class UpgradeManager : MonoBehaviour
     private readonly bool[] savedAutoSizing = new bool[3];
     private readonly float[] savedMinFontSizes = new float[3];
     private readonly float[] savedMaxFontSizes = new float[3];
-    private readonly Vector2[] savedCardSizes = new Vector2[3];
+    private Vector2 savedCardGridCellSize;
+    private Vector2 savedCardGridSpacing;
     private readonly System.Collections.Generic.List<int> rifleRewardOptions = new System.Collections.Generic.List<int>();
     private readonly System.Collections.Generic.HashSet<int> chosenRifleRewards = new System.Collections.Generic.HashSet<int>();
     public bool IsRifleRewardOpen => rifleRewardOpen;
 
+    [ContextMenu("預覽步槍增幅獎勵（限 Play Mode）")]
+    private void PreviewRifleRewardInPlayMode()
+    {
+        if (!Application.isPlaying)
+        {
+            Debug.LogWarning("請先進入 Play Mode，再從此元件選單預覽步槍增幅獎勵。", this);
+            return;
+        }
+
+        if (GameManager.IsGameOver || IsUpgradePanelOpen)
+        {
+            Debug.LogWarning("目前已有結算或選牌畫面，請關閉後再預覽步槍增幅獎勵。", this);
+            return;
+        }
+
+        previewResumeTimeScale = Time.timeScale;
+        rifleRewardPreviewMode = true;
+        ShowRifleReward();
+        if (!rifleRewardOpen) rifleRewardPreviewMode = false;
+    }
+
     public void ShowRifleReward()
     {
         RifleAugments rifle = playerStats != null ? playerStats.GetComponent<RifleAugments>() : null;
-        if (rifle == null || upgradePanel == null || IsUpgradePanelOpen)
+        if (rifle == null || upgradePanel == null || rewardCardGrid == null || IsUpgradePanelOpen)
         {
-            Debug.LogError("Rifle reward requires RifleAugments and a closed, assigned upgrade panel.");
+            Debug.LogError("步槍增幅獎勵需要指定 RifleAugments、獎勵面板與 GridLayoutGroup，且面板目前必須關閉。", this);
             return;
         }
         rifleRewardOptions.Clear();
@@ -150,8 +187,13 @@ public class UpgradeManager : MonoBehaviour
             savedTitle = rewardTitle.text;
             savedTitleFont = rewardTitle.font;
             if (cardText1 != null) rewardTitle.font = cardText1.font;
-            rewardTitle.text = "闖關獎勵";
+            rewardTitle.text = rifleRewardTitle;
         }
+        // 由 GridLayoutGroup 統一改變三張卡片尺寸，選完後還原一般升級版面。
+        savedCardGridCellSize = rewardCardGrid.cellSize;
+        savedCardGridSpacing = rewardCardGrid.spacing;
+        rewardCardGrid.cellSize = rifleRewardCardSize;
+        rewardCardGrid.spacing = new Vector2(rifleRewardCardSpacing, savedCardGridSpacing.y);
         for (int i = 0; i < 3; i++)
         {
             if (texts[i] == null) continue;
@@ -159,14 +201,8 @@ public class UpgradeManager : MonoBehaviour
             savedAutoSizing[i] = texts[i].enableAutoSizing;
             savedMinFontSizes[i] = texts[i].fontSizeMin;
             savedMaxFontSizes[i] = texts[i].fontSizeMax;
-            RectTransform card = texts[i].transform.parent as RectTransform;
-            if (card != null)
-            {
-                savedCardSizes[i] = card.sizeDelta;
-                card.sizeDelta = new Vector2(240f, 140f);
-            }
             texts[i].enableAutoSizing = true;
-            texts[i].fontSizeMin = Mathf.Min(18f, rifleRewardFontSize);
+            texts[i].fontSizeMin = Mathf.Min(rifleRewardMinimumFontSize, rifleRewardFontSize);
             texts[i].fontSizeMax = rifleRewardFontSize;
             texts[i].fontSize = rifleRewardFontSize;
             texts[i].text = RifleRewardDescription(rifleRewardOptions[i], rifle);
@@ -193,12 +229,16 @@ public class UpgradeManager : MonoBehaviour
         RifleAugments rifle = playerStats.GetComponent<RifleAugments>();
         if (rifle == null) { Debug.LogError("RifleAugments missing."); return; }
         int id = rifleRewardOptions[index];
-        switch (id)
+        // 預覽模式只關閉畫面，不套用增幅或記錄已選獎勵。
+        if (!rifleRewardPreviewMode)
         {
-            case 0: rifle.dualFireEnabled = true; break;
-            case 1: rifle.heatEnabled = true; break;
-            case 2: rifle.trackingMarkEnabled = true; break;
-            case 3: rifle.killOverdriveEnabled = true; break;
+            switch (id)
+            {
+                case 0: rifle.dualFireEnabled = true; break;
+                case 1: rifle.heatEnabled = true; break;
+                case 2: rifle.trackingMarkEnabled = true; break;
+                case 3: rifle.killOverdriveEnabled = true; break;
+            }
         }
         TMP_Text[] texts = { cardText1, cardText2, cardText3 };
         for (int i = 0; i < 3; i++)
@@ -208,15 +248,19 @@ public class UpgradeManager : MonoBehaviour
             texts[i].fontSizeMin = savedMinFontSizes[i];
             texts[i].fontSizeMax = savedMaxFontSizes[i];
             texts[i].fontSize = savedRewardFontSizes[i];
-            RectTransform card = texts[i].transform.parent as RectTransform;
-            if (card != null) card.sizeDelta = savedCardSizes[i];
+        }
+        if (rewardCardGrid != null)
+        {
+            rewardCardGrid.cellSize = savedCardGridCellSize;
+            rewardCardGrid.spacing = savedCardGridSpacing;
         }
         if (rewardBackground != null) rewardBackground.color = savedBackgroundColor;
         if (rewardTitle != null) { rewardTitle.font = savedTitleFont; rewardTitle.text = savedTitle; }
-        chosenRifleRewards.Add(id);
+        if (!rifleRewardPreviewMode) chosenRifleRewards.Add(id);
         rifleRewardOpen = false;
         upgradePanel.SetActive(false);
-        Time.timeScale = 0f;
+        Time.timeScale = rifleRewardPreviewMode ? previewResumeTimeScale : 0f;
+        rifleRewardPreviewMode = false;
     }
     private int pendingUpgrades;
 
@@ -1260,7 +1304,7 @@ public class UpgradeManager : MonoBehaviour
 
 
             //鮮血追獵：
-            //吸血增加 10 個百分點
+            //吸血增加 1 個百分點
             //移動速度最終提升 20%
             case SpecialCardType.MythicSurvival:
                 playerStats.AddLifeSteal(0.01f);
@@ -1268,7 +1312,7 @@ public class UpgradeManager : MonoBehaviour
 
                 Debug.Log(
                     "神話卡【鮮血追獵】生效：" +
-                    "吸血增加 10 個百分點，" +
+                    "吸血增加 1 個百分點，" +
                     "移動速度最終提升 20%"
                 );
                 break;

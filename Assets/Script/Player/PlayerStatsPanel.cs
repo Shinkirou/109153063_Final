@@ -1,5 +1,8 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+using System.Collections;
 
 public class PlayerStatsPanel : MonoBehaviour
 {
@@ -34,14 +37,24 @@ public class PlayerStatsPanel : MonoBehaviour
     [Tooltip("是否啟用鍵盤按住查看")]
     public bool enableKeyboardHold = true;
 
+    private bool panelOpen;
+    private bool restorePause;
+    private PauseManager pauseManager;
+    private UpgradeManager upgradeManager;
+    private GameObject backdrop;
+    private GameObject panelOverlay;
+    private RawImage backdropImage;
+    private Texture2D capturedBackground;
+    private Material blurMaterial;
+    private Coroutine captureRoutine;
+
     //之後 PauseManager 可以使用這個屬性，
     //判斷角色面板目前是否開啟。
     public bool IsPanelOpen
     {
         get
         {
-            return statsPanel != null &&
-                   statsPanel.activeSelf;
+            return panelOpen;
         }
     }
 
@@ -75,6 +88,9 @@ public class PlayerStatsPanel : MonoBehaviour
 
         //先檢查必要欄位是否已設定
         ValidateReferences();
+        pauseManager = Object.FindAnyObjectByType<PauseManager>();
+        upgradeManager = Object.FindAnyObjectByType<UpgradeManager>();
+        SetupOverlay();
     }
 
 
@@ -119,28 +135,23 @@ public class PlayerStatsPanel : MonoBehaviour
             return;
         }
 
-        bool shouldOpen =
-            !statsPanel.activeSelf;
-
-        statsPanel.SetActive(shouldOpen);
-
-        //開啟面板時立即更新一次數值
-        if (shouldOpen)
-        {
-            RefreshStatsUI();
-        }
+        if (panelOpen) ClosePanel();
+        else OpenPanel();
     }
 
 
     //給面板內關閉按鈕，或之後 PauseManager 使用
     public void ClosePanel()
     {
-        if (statsPanel == null)
-        {
-            return;
-        }
-
-        statsPanel.SetActive(false);
+        if (!panelOpen) return;
+        panelOpen = false;
+        if (captureRoutine != null) { StopCoroutine(captureRoutine); captureRoutine = null; }
+        if (statsPanel != null) statsPanel.SetActive(false);
+        if (backdrop != null) backdrop.SetActive(false);
+        if (backdropImage != null) backdropImage.texture = null;
+        if (capturedBackground != null) { Destroy(capturedBackground); capturedBackground = null; }
+        if (restorePause && pauseManager != null) pauseManager.RestorePauseAfterStats();
+        restorePause = false;
     }
 
 
@@ -162,8 +173,89 @@ public class PlayerStatsPanel : MonoBehaviour
             return;
         }
 
-        statsPanel.SetActive(true);
+        if (panelOpen) return;
+        panelOpen = true;
+        if (pauseManager == null) pauseManager = Object.FindAnyObjectByType<PauseManager>();
+        if (upgradeManager == null) upgradeManager = Object.FindAnyObjectByType<UpgradeManager>();
+        restorePause = pauseManager != null && pauseManager.HidePauseForStats();
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         RefreshStatsUI();
+        if (backdrop == null) SetupOverlay();
+        if (backdropImage != null) { backdropImage.material = null; backdropImage.color = Color.clear; }
+        if (backdrop != null) backdrop.SetActive(true);
+        if (upgradeManager != null && upgradeManager.IsUpgradePanelOpen && backdropImage != null && blurMaterial != null)
+            captureRoutine = StartCoroutine(CaptureBlurredBackground());
+        else
+            statsPanel.SetActive(true);
+    }
+
+    private void SetupOverlay()
+    {
+        if (statsPanel == null || backdrop != null) return;
+        // 獨立的根 Canvas 確保角色面板位於全螢幕模糊遮罩之上。
+        panelOverlay = new GameObject("Stats Panel Overlay", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas panelCanvas = panelOverlay.GetComponent<Canvas>();
+        panelCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        panelCanvas.sortingOrder = 100;
+        CanvasScaler scaler = panelOverlay.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1920, 1080);
+        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
+        // 底部資訊按鈕也放在遮罩上方，才能用同一個按鈕關閉面板。
+        Transform infoButton = statsPanel.transform.parent != null ? statsPanel.transform.parent.Find("Character Information Button") : null;
+        statsPanel.transform.SetParent(panelOverlay.transform, false);
+        if (infoButton != null)
+        {
+            Canvas buttonCanvas = infoButton.GetComponent<Canvas>();
+            if (buttonCanvas == null) buttonCanvas = infoButton.gameObject.AddComponent<Canvas>();
+            buttonCanvas.overrideSorting = true;
+            buttonCanvas.sortingOrder = 101;
+            if (infoButton.GetComponent<GraphicRaycaster>() == null) infoButton.gameObject.AddComponent<GraphicRaycaster>();
+        }
+
+        backdrop = new GameObject("Stats Modal Backdrop", typeof(RectTransform), typeof(Canvas), typeof(GraphicRaycaster), typeof(RawImage));
+        Canvas canvas = backdrop.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 99;
+        RectTransform rect = backdrop.GetComponent<RectTransform>();
+        rect.anchorMin = Vector2.zero; rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero; rect.offsetMax = Vector2.zero;
+        backdropImage = backdrop.GetComponent<RawImage>();
+        backdropImage.color = Color.clear;
+        backdropImage.raycastTarget = true;
+        Shader shader = Resources.Load<Shader>("StatsBackgroundBlur");
+        if (shader != null) blurMaterial = new Material(shader);
+        else Debug.LogWarning("找不到角色面板背景模糊 Shader，將不顯示模糊效果。", this);
+        backdrop.SetActive(false);
+    }
+
+    private IEnumerator CaptureBlurredBackground()
+    {
+        backdropImage.material = null;
+        backdropImage.color = Color.clear;
+        yield return new WaitForEndOfFrame();
+        if (!panelOpen || GameManager.IsGameOver) { captureRoutine = null; yield break; }
+        try
+        {
+            capturedBackground = ScreenCapture.CaptureScreenshotAsTexture();
+            if (capturedBackground != null)
+            {
+                backdropImage.texture = capturedBackground;
+                backdropImage.material = blurMaterial;
+                backdropImage.color = Color.white;
+            }
+        }
+        catch (System.Exception e) { Debug.LogWarning("背景模糊擷取失敗，仍顯示角色面板：" + e.Message, this); }
+        statsPanel.SetActive(true);
+        captureRoutine = null;
+    }
+
+    private void OnDestroy()
+    {
+        if (capturedBackground != null) Destroy(capturedBackground);
+        if (blurMaterial != null) Destroy(blurMaterial);
+        if (backdrop != null) Destroy(backdrop);
+        if (panelOverlay != null) Destroy(panelOverlay);
     }
     public void RefreshStatsUI()
     {

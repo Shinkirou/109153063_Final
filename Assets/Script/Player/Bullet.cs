@@ -22,6 +22,7 @@ public class Bullet : MonoBehaviour
     public Color normalColor = Color.white;
     public Color criticalColor = Color.yellow;
     private bool isCritical;
+    private bool hasHitEnemy;
 
     [Header("測試")]
     [Tooltip("是否在 Console 顯示每顆子彈的命中資訊")]
@@ -78,6 +79,14 @@ public class Bullet : MonoBehaviour
         target = newTarget;                         //設定子彈的攻擊目標
         damage = newDamage;                         //設定子彈的傷害值
 
+        // 即使目標在子彈第一次 Update 前消失，也保留發射時的方向。
+        if (target != null)
+        {
+            Vector3 initialDirection = target.position + aimOffset - transform.position;
+            initialDirection.y = 0f;
+            if (initialDirection.sqrMagnitude > 0.0001f) lastDirection = initialDirection.normalized;
+        }
+
         criticalRate = newCriticalRate;             //設定子彈的暴擊率
         criticalDamage = newCriticalDamage;         //設定子彈的暴擊傷害
 
@@ -104,7 +113,7 @@ public class Bullet : MonoBehaviour
     void OnTriggerEnter(Collider other)
     {
         // 本局結束後，不再執行遊戲操作。
-        if (GameManager.IsGameOver)
+        if (GameManager.IsGameOver || hasHitEnemy)
         {
             return;
         }
@@ -123,6 +132,9 @@ public class Bullet : MonoBehaviour
         {
             return;
         }
+
+        // Destroy 在本影格結束才執行；先鎖定命中，避免重疊敵人重複觸發。
+        hasHitEnemy = true;
 
         //計算這次攻擊的最終傷害
         if (enemyHealth.IsDead) { Destroy(gameObject); return; }

@@ -19,13 +19,33 @@ public class PauseManager : MonoBehaviour
     [Tooltip("開啟或關閉暫停選單的按鍵")]
     public KeyCode pauseKey = KeyCode.Escape;
 
+    // 暫停畫面被角色面板暫時遮住時，遊戲仍處於暫停狀態。
+    private bool pauseHiddenForStats;
+
     public bool IsPaused
     {
         get
         {
-            return pausePanel != null &&
-                   pausePanel.activeSelf;
+            return pauseHiddenForStats || (pausePanel != null &&
+                   pausePanel.activeSelf);
         }
+    }
+
+    public bool HidePauseForStats()
+    {
+        if (pausePanel == null || !pausePanel.activeSelf) return false;
+        pauseHiddenForStats = true;
+        pausePanel.SetActive(false);
+        return true;
+    }
+
+    public void RestorePauseAfterStats()
+    {
+        if (!pauseHiddenForStats) return;
+        pauseHiddenForStats = false;
+        if (GameManager.IsGameOver) return;
+        if (pausePanel != null) pausePanel.SetActive(true);
+        Time.timeScale = 0f;
     }
 
     private void Start()
